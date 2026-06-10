@@ -1,20 +1,25 @@
 import React, { useState, useRef } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Modal, Dimensions, ScrollView } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { ActivityIndicator } from 'react-native-paper';
+import { ActivityIndicator, Button } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import * as ImagePicker from 'expo-image-picker';
+import axios from 'axios';
 import { supabase } from '../lib/supabase';
+
+const BACKEND_URL = 'https://greeter-reckless-usable.ngrok-free.dev';
 
 const { width } = Dimensions.get('window');
 const FRAME = width * 0.68;
 
+// Fallback demo diseases — used ONLY when the backend is unreachable
 const DEMO_DISEASES = [
-  { label: 'Tomato Late Blight',  icon: 'alert-circle',   remedy: 'Apply copper-based fungicide. Remove and destroy infected leaves immediately.', severity: 'Severe' },
-  { label: 'Wheat Rust',          icon: 'alert-circle',   remedy: 'Apply propiconazole fungicide. Avoid over-irrigation and monitor spread.', severity: 'Moderate' },
-  { label: 'Rice Blast',          icon: 'alert-circle',   remedy: 'Use blast-resistant varieties. Apply tricyclazole fungicide at boot stage.', severity: 'Moderate' },
-  { label: 'Cotton Leaf Curl',    icon: 'alert-circle',   remedy: 'Control whitefly with imidacloprid. Remove severely infected plants.', severity: 'Severe' },
-  { label: 'Maize Blight',        icon: 'alert',          remedy: 'Apply mancozeb fungicide. Ensure proper crop rotation next season.', severity: 'Mild' },
-  { label: 'Healthy Crop',        icon: 'check-circle',   remedy: 'No treatment needed. Continue regular monitoring and balanced nutrition.', severity: 'Healthy' },
+  { label: 'Tomato Late Blight',  remedy: 'Apply copper-based fungicide. Remove and destroy infected leaves immediately.', severity: 'Severe' },
+  { label: 'Wheat Rust',          remedy: 'Apply propiconazole fungicide. Avoid over-irrigation and monitor spread.',       severity: 'Moderate' },
+  { label: 'Rice Blast',          remedy: 'Use blast-resistant varieties. Apply tricyclazole fungicide at boot stage.',      severity: 'Moderate' },
+  { label: 'Cotton Leaf Curl',    remedy: 'Control whitefly with imidacloprid. Remove severely infected plants.',            severity: 'Severe' },
+  { label: 'Maize Blight',        remedy: 'Apply mancozeb fungicide. Ensure proper crop rotation next season.',             severity: 'Mild' },
+  { label: 'Healthy Crop',        remedy: 'No treatment needed. Continue regular monitoring and balanced nutrition.',        severity: 'Healthy' },
 ];
 
 export default function ScannerScreen() {
@@ -69,16 +74,66 @@ export default function ScannerScreen() {
     }
   };
 
-  const takePicture = async () => {
+  const processImage = async (uri) => {
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1800));
-    const pick = DEMO_DISEASES[Math.floor(Math.random() * DEMO_DISEASES.length)];
-    const conf = (Math.random() * 0.18 + 0.80).toFixed(2);
-    const baseResult = { ...pick, confidence: (parseFloat(conf) * 100).toFixed(1) };
-    setResult(baseResult);
-    setLoading(false);
-    // Fetch richer remedy data from Supabase in the background
-    fetchRemedy(pick.label, baseResult);
+    setResult(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', {
+        uri:  uri,
+        name: 'leaf_scan.jpg',
+        type: 'image/jpeg',
+      });
+
+      const response = await axios.post(
+        `${BACKEND_URL}/api/v1/scan-disease`,
+        formData,
+        {
+          headers: {
+            'Content-Type': 'multipart/form-data',
+            'ngrok-skip-browser-warning': 'true',
+          },
+          timeout: 30000,
+        }
+      );
+
+      const { disease_name, confidence, severity } = response.data;
+      const baseResult = { label: disease_name, confidence, severity, remedy: '' };
+      setResult(baseResult);
+      fetchRemedy(disease_name);
+
+    } catch (err) {
+      console.warn('Vision API error, using demo fallback:', err.message);
+      const pick = DEMO_DISEASES[Math.floor(Math.random() * DEMO_DISEASES.length)];
+      const conf = (Math.random() * 0.18 + 0.80);
+      setResult({ ...pick, confidence: (conf * 100).toFixed(1), offline: true });
+      fetchRemedy(pick.label);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const takePicture = async () => {
+    if (!cameraRef.current) return;
+    const photo = await cameraRef.current.takePictureAsync({ quality: 0.7 });
+    if (photo && photo.uri) {
+      processImage(photo.uri);
+    }
+  };
+
+  const pickImage = async () => {
+    // Request permission (though often not strictly required for just launching picker on newer Androids, it's good practice)
+    let pickerResult = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+    });
+
+    if (!pickerResult.canceled && pickerResult.assets && pickerResult.assets.length > 0) {
+      processImage(pickerResult.assets[0].uri);
+    }
   };
 
   const severityMeta = {
@@ -118,14 +173,23 @@ export default function ScannerScreen() {
         </View>
       )}
 
-      {/* Capture button */}
-      <View style={styles.captureWrap}>
-        <TouchableOpacity style={styles.captureBtn} onPress={takePicture} disabled={loading}>
-          <View style={styles.captureInner}>
-            <MaterialCommunityIcons name="camera-iris" size={30} color="#2E7D32" />
-          </View>
+      {/* Controls: Capture & Upload */}
+      <View style={styles.controlsWrap}>
+        <TouchableOpacity style={styles.iconBtn} onPress={pickImage} disabled={loading}>
+          <MaterialCommunityIcons name="image-multiple" size={28} color="#fff" />
+          <Text style={styles.iconLabel}>Gallery</Text>
         </TouchableOpacity>
-        <Text style={styles.captureLabel}>Tap to Scan</Text>
+
+        <View style={styles.captureWrap}>
+          <TouchableOpacity style={styles.captureBtn} onPress={takePicture} disabled={loading}>
+            <View style={styles.captureInner}>
+              <MaterialCommunityIcons name="camera-iris" size={30} color="#2E7D32" />
+            </View>
+          </TouchableOpacity>
+          <Text style={styles.captureLabel}>Tap to Scan</Text>
+        </View>
+
+        <View style={styles.spacer} />
       </View>
 
       {/* Result Modal */}
@@ -237,7 +301,12 @@ const styles = StyleSheet.create({
   loadingText: { marginTop: 14, fontWeight: 'bold', fontSize: 15, color: '#222' },
   loadingSub:  { color: '#888', fontSize: 12, marginTop: 4 },
 
-  captureWrap: { alignItems: 'center', paddingBottom: 36 },
+  controlsWrap: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', paddingBottom: 36, paddingHorizontal: 30 },
+  iconBtn: { alignItems: 'center', justifyContent: 'center', width: 60, marginBottom: 10 },
+  spacer: { width: 60 }, // balances the layout opposite to iconBtn
+  iconLabel: { color: 'rgba(255,255,255,0.7)', fontSize: 12, marginTop: 6 },
+  
+  captureWrap: { alignItems: 'center', marginHorizontal: 40 },
   captureBtn: {
     width: 76, height: 76, borderRadius: 38,
     backgroundColor: '#fff',

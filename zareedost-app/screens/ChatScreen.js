@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View, ScrollView, StyleSheet, KeyboardAvoidingView,
   Platform, TouchableOpacity,
@@ -7,27 +7,23 @@ import { TextInput, Text, ActivityIndicator } from 'react-native-paper';
 import axios from 'axios';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import C from '../constants/colors';
+import { useLanguage } from '../context/LanguageContext';
 
-// Update this whenever your ngrok URL changes
-const BACKEND_URL = 'https://equation-private-gradually.ngrok-free.dev';
-
-const WELCOME_MSG = {
-  role: 'ai',
-  text: 'Assalam-o-Alaikum! 👋 I am ZareeExpert, your AI farming consultant.\n\nAsk me anything about crops (fasal), fertilizers (khad), pests, or market prices. I am here to help!',
-};
-
-const QUICK_PROMPTS = [
-  'My wheat leaves are turning yellow',
-  'Best time to sow cotton in Punjab?',
-  'How much khad for rice per acre?',
-  'Is rain good for my sugarcane?',
-];
+const BACKEND_URL = 'https://greeter-reckless-usable.ngrok-free.dev';
 
 export default function ChatScreen() {
-  const [messages, setMessages]   = useState([WELCOME_MSG]);
+  const { t, isRTL, lang } = useLanguage();
+  const [messages, setMessages]   = useState([]);
   const [input, setInput]         = useState('');
   const [isTyping, setIsTyping]   = useState(false);
   const scrollRef = useRef(null);
+
+  useEffect(() => {
+    // Set initial welcome message translated
+    setMessages([{ role: 'ai', text: t('welcomeMsg') }]);
+  }, [t]);
+
+  const QUICK_PROMPTS = t('quickPrompts') || [];
 
   const sendMessage = async (text) => {
     const msgText = (text || input).trim();
@@ -39,7 +35,7 @@ export default function ChatScreen() {
     try {
       const res = await axios.post(
         `${BACKEND_URL}/api/v1/chat`,
-        { message: msgText },
+        { message: msgText, language: lang },
         { 
           timeout: 15000,
           headers: { 'ngrok-skip-browser-warning': 'true' }
@@ -67,12 +63,12 @@ export default function ChatScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={styles.quickBar}
+        style={[styles.quickBar, isRTL && { transform: [{ scaleX: -1 }] }]}
         contentContainerStyle={styles.quickBarContent}
       >
         {QUICK_PROMPTS.map((q, i) => (
-          <TouchableOpacity key={i} style={styles.quickChip} onPress={() => sendMessage(q)}>
-            <Text style={styles.quickChipText}>{q}</Text>
+          <TouchableOpacity key={i} style={[styles.quickChip, isRTL && { transform: [{ scaleX: -1 }] }]} onPress={() => sendMessage(q)}>
+            <Text style={[styles.quickChipText, isRTL && { fontFamily: undefined }]}>{q}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -84,40 +80,53 @@ export default function ChatScreen() {
         onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
         contentContainerStyle={{ paddingVertical: 12 }}
       >
-        {messages.map((m, i) => (
-          <View key={i} style={[styles.row, m.role === 'user' ? styles.rowUser : styles.rowAi]}>
-            {m.role === 'ai' && (
-              <View style={styles.aiAvatar}>
-                <MaterialCommunityIcons name="robot-excited" size={18} color="#fff" />
+        {messages.map((m, i) => {
+          const isUser = m.role === 'user';
+          // If RTL, user messages go to left, AI to right.
+          // In LTR, user messages go to right, AI to left.
+          const alignUser = isRTL ? styles.rowAi : styles.rowUser;
+          const alignAi   = isRTL ? styles.rowUser : styles.rowAi;
+          
+          return (
+            <View key={i} style={[styles.row, isUser ? alignUser : alignAi, isRTL && { flexDirection: 'row-reverse' }]}>
+              {!isUser && (
+                <View style={[styles.aiAvatar, isRTL ? { marginLeft: 8, marginRight: 0 } : { marginRight: 8 }]}>
+                  <MaterialCommunityIcons name="robot-excited" size={18} color="#fff" />
+                </View>
+              )}
+              <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAi,
+                isUser && isRTL && { borderBottomRightRadius: 18, borderBottomLeftRadius: 4 },
+                !isUser && isRTL && { borderBottomLeftRadius: 18, borderBottomRightRadius: 4 }
+              ]}>
+                <Text style={[isUser ? styles.textUser : styles.textAi, isRTL && { textAlign: 'right', fontFamily: undefined }]}>{m.text}</Text>
               </View>
-            )}
-            <View style={[styles.bubble, m.role === 'user' ? styles.bubbleUser : styles.bubbleAi]}>
-              <Text style={m.role === 'user' ? styles.textUser : styles.textAi}>{m.text}</Text>
             </View>
-          </View>
-        ))}
+          );
+        })}
 
         {isTyping && (
-          <View style={[styles.row, styles.rowAi]}>
-            <View style={styles.aiAvatar}>
+          <View style={[styles.row, isRTL ? styles.rowUser : styles.rowAi, isRTL && { flexDirection: 'row-reverse' }]}>
+            <View style={[styles.aiAvatar, isRTL ? { marginLeft: 8, marginRight: 0 } : { marginRight: 8 }]}>
               <MaterialCommunityIcons name="robot-excited" size={18} color="#fff" />
             </View>
-            <View style={[styles.bubble, styles.bubbleAi, styles.typingBubble]}>
+            <View style={[styles.bubble, styles.bubbleAi, styles.typingBubble, isRTL && { borderBottomLeftRadius: 18, borderBottomRightRadius: 4, flexDirection: 'row-reverse' }]}>
               <ActivityIndicator animating size="small" color={C.primary} />
-              <Text style={[styles.textAi, { marginLeft: 8, fontSize: 12 }]}>ZareeExpert is thinking...</Text>
+              <Text style={[styles.textAi, { fontSize: 12 }, isRTL ? { marginRight: 8, fontFamily: undefined } : { marginLeft: 8 }]}>
+                {t('aiThinking')}
+              </Text>
             </View>
           </View>
         )}
       </ScrollView>
 
       {/* Input Row */}
-      <View style={styles.inputRow}>
+      <View style={[styles.inputRow, isRTL && { flexDirection: 'row-reverse' }]}>
         <TextInput
           mode="flat"
-          style={styles.textInput}
+          style={[styles.textInput, isRTL && { textAlign: 'right', fontFamily: undefined }]}
           value={input}
           onChangeText={setInput}
-          placeholder="Ask about crops, pests, fertilizers..."
+          placeholder={t('chatPlaceholder')}
           placeholderTextColor="#aaa"
           underlineColor="transparent"
           activeUnderlineColor="transparent"
@@ -130,7 +139,7 @@ export default function ChatScreen() {
           onPress={() => sendMessage()}
           disabled={!input.trim() || isTyping}
         >
-          <MaterialCommunityIcons name="send" size={22} color="#fff" />
+          <MaterialCommunityIcons name="send" size={22} color="#fff" style={isRTL ? { transform: [{ scaleX: -1 }] } : {}} />
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -158,7 +167,6 @@ const styles = StyleSheet.create({
     width: 32, height: 32, borderRadius: 16,
     backgroundColor: C.primary,
     justifyContent: 'center', alignItems: 'center',
-    marginRight: 8,
   },
 
   bubble:     { maxWidth: '78%', padding: 12, borderRadius: 18 },

@@ -6,7 +6,7 @@ import axios from 'axios';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import C from '../constants/colors';
 
-const BACKEND_URL = 'https://equation-private-gradually.ngrok-free.dev';
+const BACKEND_URL = 'https://greeter-reckless-usable.ngrok-free.dev';
 const { width } = Dimensions.get('window');
 
 export default function FarmScreen() {
